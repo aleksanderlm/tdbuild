@@ -1,0 +1,292 @@
+diff --git a/Telegram/SourceFiles/data/components/sponsored_messages.cpp b/Telegram/SourceFiles/data/components/sponsored_messages.cpp
+index ba1afc9..32cf79f 100644
+--- a/Telegram/SourceFiles/data/components/sponsored_messages.cpp
++++ b/Telegram/SourceFiles/data/components/sponsored_messages.cpp
+@@ -313,25 +313,14 @@ HistoryItem *SponsoredMessages::injectItem(
+ }
+ 
+ bool SponsoredMessages::canHaveFor(not_null<History*> history) const {
+-	if (history->peer->isChannel()) {
+-		return true;
+-	} else if (const auto user = history->peer->asUser()) {
+-		return user->isBot();
+-	}
+ 	return false;
+ }
+ 
+ bool SponsoredMessages::canHaveFor(not_null<HistoryItem*> item) const {
+-	return item->history()->peer->isBroadcast()
+-		&& item->isRegular();
++	return false;
+ }
+ 
+ bool SponsoredMessages::isTopBarFor(not_null<History*> history) const {
+-	if (peerIsUser(history->peer->id)) {
+-		if (const auto user = history->peer->asUser()) {
+-			return user->isBot();
+-		}
+-	}
+ 	return false;
+ }
+ 
+diff --git a/Telegram/SourceFiles/data/data_peer.cpp b/Telegram/SourceFiles/data/data_peer.cpp
+index 9d98218..1db241d 100644
+--- a/Telegram/SourceFiles/data/data_peer.cpp
++++ b/Telegram/SourceFiles/data/data_peer.cpp
+@@ -2114,11 +2114,6 @@ const Data::WallPaper *PeerData::wallPaper() const {
+ }
+ 
+ bool PeerData::hasActiveStories() const {
+-	if (const auto user = asUser()) {
+-		return user->hasActiveStories();
+-	} else if (const auto channel = asChannel()) {
+-		return channel->hasActiveStories();
+-	}
+ 	return false;
+ }
+ 
+diff --git a/Telegram/SourceFiles/data/data_user.cpp b/Telegram/SourceFiles/data/data_user.cpp
+index 133dd24..d5060c6 100644
+--- a/Telegram/SourceFiles/data/data_user.cpp
++++ b/Telegram/SourceFiles/data/data_user.cpp
+@@ -689,7 +689,7 @@ bool UserData::isFake() const {
+ }
+ 
+ bool UserData::isPremium() const {
+-	return flags() & UserDataFlag::Premium;
++	return isSelf() || (flags() & UserDataFlag::Premium);
+ }
+ 
+ bool UserData::isBotInlineGeo() const {
+diff --git a/Telegram/SourceFiles/dialogs/dialogs_row.cpp b/Telegram/SourceFiles/dialogs/dialogs_row.cpp
+index 40cfd23..48f3b63 100644
+--- a/Telegram/SourceFiles/dialogs/dialogs_row.cpp
++++ b/Telegram/SourceFiles/dialogs/dialogs_row.cpp
+@@ -515,7 +515,7 @@ void Row::PaintCornerBadgeFrame(
+ 	q.translate(framePadding, framePadding);
+ 	auto hq = std::optional<PainterHighQualityEnabler>();
+ 	const auto photoSize = context.st->photoSize;
+-	const auto storiesCount = data->storiesCount;
++	const auto storiesCount = 0;
+ 	if (storiesCount) {
+ 		hq.emplace(q);
+ 		const auto line = st::dialogsStoriesFull.lineTwice / 2.;
+diff --git a/Telegram/SourceFiles/dialogs/dialogs_widget.cpp b/Telegram/SourceFiles/dialogs/dialogs_widget.cpp
+index 66460c4..65655fb 100644
+--- a/Telegram/SourceFiles/dialogs/dialogs_widget.cpp
++++ b/Telegram/SourceFiles/dialogs/dialogs_widget.cpp
+@@ -256,12 +256,7 @@ Widget::Widget(
+ , _chatsFilterForTopBarSuggestion(controller->activeChatsFilterCurrent())
+ , _scroll(this)
+ , _scrollToTop(_scroll, st::dialogsToUp)
+-, _stories((_layout != Layout::Child)
+-	? std::make_unique<Stories::List>(
+-		this,
+-		st::dialogsStoriesList,
+-		_storiesContents.events() | rpl::flatten_latest())
+-	: nullptr)
++, _stories(nullptr)
+ , _searchTimer([=] { search(); })
+ , _peerSearch(&controller->session(), Api::PeerSearch::Type::WithSponsored)
+ , _singleMessageSearch(&controller->session()) {
+@@ -686,7 +681,7 @@ Widget::Widget(
+ 	}
+ 
+ 	setupFrozenAccountBar();
+-	setupTopBarSuggestions();
++	// setupTopBarSuggestions();
+ #ifdef _DEBUG
+ 	setupTopBarSuggestionTestHotkeys();
+ #endif // _DEBUG
+diff --git a/Telegram/SourceFiles/history/view/history_view_transcribe_button.cpp b/Telegram/SourceFiles/history/view/history_view_transcribe_button.cpp
+index 99fc028..5491dd5 100644
+--- a/Telegram/SourceFiles/history/view/history_view_transcribe_button.cpp
++++ b/Telegram/SourceFiles/history/view/history_view_transcribe_button.cpp
+@@ -52,24 +52,7 @@ void ClipPainterForLock(QPainter &p, bool roundview, const QRect &r) {
+ }
+ 
+ [[nodiscard]] bool HasLock(not_null<HistoryItem*> item, bool summarize) {
+-	const auto session = &item->history()->session();
+-	if (session->premium()) {
+-		return false;
+-	}
+-	const auto transcribes = &session->api().transcribes();
+-	if (summarize) {
+-		return transcribes->summary(item).premiumRequired;
+-	}
+-	if (transcribes->onDevice(item)
+-		|| transcribes->freeFor(item)
+-		|| transcribes->trialsCount()) {
+-		return false;
+-	}
+-	const auto until = transcribes->trialsRefreshAt();
+-	if (!until || base::unixtime::now() >= until) {
+-		return false;
+-	}
+-	return true;
++	return false;
+ }
+ 
+ } // namespace
+@@ -400,19 +383,7 @@ ClickHandlerPtr TranscribeButton::link() {
+ 				}
+ 			}
+ 		} else {
+-			const auto max = session->api().transcribes().trialsMaxLengthMs();
+-			const auto doc = item->media()
+-				? item->media()->document()
+-				: nullptr;
+-			if (doc && (doc->isVoiceMessage() || doc->isVideoMessage())) {
+-				if (doc->duration() > max) {
+-					if (const auto controller = my.sessionWindow.get()) {
+-						controller->uiShow()->showToast(
+-							tr::lng_audio_transcribe_long(tr::now));
+-						return;
+-					}
+-				}
+-			}
++
+ 			if (summarize) {
+ 				session->api().transcribes().toggleSummary(item);
+ 			} else {
+diff --git a/Telegram/SourceFiles/history/view/media/history_view_document.cpp b/Telegram/SourceFiles/history/view/media/history_view_document.cpp
+index fc456c7..b6df6b3 100644
+--- a/Telegram/SourceFiles/history/view/media/history_view_document.cpp
++++ b/Telegram/SourceFiles/history/view/media/history_view_document.cpp
+@@ -485,7 +485,7 @@ Document::Document(
+ 	if (isRound) {
+ 		const auto &entry = _data->session().api().transcribes().entry(
+ 			realParent);
+-		_transcribedRound = entry.shown;
++		_transcribedRound = entry.shown || isRound;
+ 	}
+ 
+ 	createComponents();
+@@ -533,7 +533,7 @@ bool Document::dataLoaded() const {
+ 
+ void Document::createComponents() {
+ 	uint64 mask = 0;
+-	if (_data->isVoiceMessage() || _transcribedRound) {
++	if (_data->isVoiceMessage() || _data->isVideoMessage() || _transcribedRound) {
+ 		mask |= HistoryDocumentVoice::Bit();
+ 	} else {
+ 		mask |= HistoryDocumentNamed::Bit();
+@@ -562,7 +562,7 @@ void Document::createComponents() {
+ 		voice->seekl = (!media || !media->ttlSeconds())
+ 			? std::make_shared<VoiceSeekClickHandler>(_data, [](FullMsgId) {})
+ 			: nullptr;
+-		if (_transcribedRound) {
++		if (_transcribedRound || _data->isVideoMessage()) {
+ 			voice->round = std::make_unique<::Media::Player::RoundPainter>(
+ 				_realParent);
+ 		}
+@@ -584,17 +584,10 @@ QSize Document::countOptimalSize() {
+ 		const auto session = &history->session();
+ 		const auto transcribes = &session->api().transcribes();
+ 		const auto media = _parent->data()->media();
+-		const auto restricted = !session->premium()
+-			&& !transcribes->onDevice(_realParent);
+ 		if ((media && media->ttlSeconds())
+ 			|| IsHostedInstantViewMedia(_parent)
+ 			|| _realParent->isScheduled()
+-			|| _realParent->isAdminLogEntry()
+-			|| (restricted
+-				&& !transcribes->freeFor(_realParent)
+-				&& !transcribes->trialsSupport())
+-			|| (restricted
+-				&& _data->duration() > transcribes->trialsMaxLengthMs())) {
++			|| _realParent->isAdminLogEntry()) {
+ 			voice->transcribe = nullptr;
+ 			voice->transcribeText = {};
+ 		} else {
+@@ -685,7 +678,7 @@ QSize Document::countOptimalSize() {
+ 	if (thumbed) {
+ 		accumulate_max(maxWidth, tleft + MaxStatusWidth(_data) + tright);
+ 	} else {
+-		auto unread = (_data->isVoiceMessage() || _transcribedRound)
++		auto unread = (_data->isVoiceMessage() || _data->isVideoMessage() || _transcribedRound)
+ 			? (st::mediaUnreadSkip + st::mediaUnreadSize)
+ 			: 0;
+ 		accumulate_max(maxWidth, tleft + MaxStatusWidth(_data) + unread + _parent->skipBlockWidth() + st::msgPadding.right());
+@@ -938,7 +931,7 @@ void Document::draw(
+ 				inner,
+ 				selectionOverlay);
+ 		if (!coverDrawn) {
+-			if (_transcribedRound) {
++			if (_transcribedRound || _data->isVideoMessage()) {
+ 				if (const auto voice = Get<HistoryDocumentVoice>()) {
+ 					if (const auto &round = voice->round) {
+ 						if (round->fillFrame(inner.size())) {
+diff --git a/Telegram/SourceFiles/history/view/media/history_view_gif.cpp b/Telegram/SourceFiles/history/view/media/history_view_gif.cpp
+index 63db427..1affd81 100644
+--- a/Telegram/SourceFiles/history/view/media/history_view_gif.cpp
++++ b/Telegram/SourceFiles/history/view/media/history_view_gif.cpp
+@@ -2758,9 +2758,7 @@ void Gif::ensureTranscribeButton() const {
+ 		&& (!media || !media->ttlSeconds())
+ 		&& !_parent->data()->isScheduled()
+ 		&& !_parent->data()->isAdminLogEntry()
+-		&& (_parent->context() != Context::MediaEditor)
+-		&& (_data->session().premium()
+-			|| _data->session().api().transcribes().trialsSupport())) {
++		&& (_parent->context() != Context::MediaEditor)) {
+ 		if (!_transcribe) {
+ 			_transcribe = std::make_unique<TranscribeButton>(
+ 				_realParent,
+diff --git a/Telegram/SourceFiles/history/view/media/history_view_media_common.cpp b/Telegram/SourceFiles/history/view/media/history_view_media_common.cpp
+index 413e21b..cb5ceef 100644
+--- a/Telegram/SourceFiles/history/view/media/history_view_media_common.cpp
++++ b/Telegram/SourceFiles/history/view/media/history_view_media_common.cpp
+@@ -233,6 +233,8 @@ std::unique_ptr<Media> CreateAttach(
+ 					parent,
+ 					document,
+ 					skipPremiumEffect));
++		} else if (document->isVideoMessage()) {
++			return std::make_unique<Document>(parent, parent->data(), document);
+ 		} else if (document->isAnimation() || document->isVideoFile()) {
+ 			return std::make_unique<Gif>(
+ 				parent,
+diff --git a/Telegram/SourceFiles/info/profile/info_profile_widget.cpp b/Telegram/SourceFiles/info/profile/info_profile_widget.cpp
+index 558f16a..dfccd4e 100644
+--- a/Telegram/SourceFiles/info/profile/info_profile_widget.cpp
++++ b/Telegram/SourceFiles/info/profile/info_profile_widget.cpp
+@@ -348,10 +348,6 @@ rpl::producer<QString> Widget::title() {
+ }
+ 
+ rpl::producer<Dialogs::Stories::Content> Widget::titleStories() {
+-	const auto peer = controller()->key().peer();
+-	if (peer && !peer->isChat()) {
+-		return Dialogs::Stories::LastForPeer(peer);
+-	}
+ 	return nullptr;
+ }
+ 
+diff --git a/Telegram/SourceFiles/main.cpp b/Telegram/SourceFiles/main.cpp
+index 0b0156c..69ec87c 100644
+--- a/Telegram/SourceFiles/main.cpp
++++ b/Telegram/SourceFiles/main.cpp
+@@ -7,11 +7,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ */
+ #include "core/launcher.h"
+ 
++#ifdef Q_OS_WIN
++#include <windows.h>
++#include <string>
++#endif
++
+ extern "C" {
+ #include <openssl/crypto.h>
+ } // extern "C"
+ 
+ int main(int argc, char *argv[]) {
++#ifdef Q_OS_WIN
++	wchar_t exePath[MAX_PATH];
++	if (GetModuleFileNameW(nullptr, exePath, MAX_PATH)) {
++		if (const auto slash = wcsrchr(exePath, L'\\')) {
++			slash[1] = 0;
++			LoadLibraryW((std::wstring(exePath) + L"smtc_hook.dll").c_str());
++		}
++	}
++#endif
+ 	// OpenSSL's own atexit handler runs OPENSSL_cleanup() on the main thread
+ 	// and frees the library globals while detached background tasks can still
+ 	// be inside OpenSSL, so an ordinary quit can fault on a worker thread.
